@@ -6,14 +6,69 @@
   <meta name="theme-color" content="#f7e4f4">
   <title>轻喵推鱼记</title>
   <link rel="stylesheet" href="./style.css?v=3">
-  <script defer src="https://cloud.umami.is/script.js"
+  <link rel="stylesheet" href="./town.css?v=1">
+  <script async src="https://cloud.umami.is/script.js"
           data-website-id="b5223497-75fb-4d23-8676-46fc0e929302"
           data-domains="1022wenxiao.github.io" data-do-not-track="true"
           data-exclude-search="true" data-exclude-hash="true"></script>
 </head>
 <body>
   <main id="game">
-    <div class="kitchen">
+    <section id="town-game" class="town-game" aria-label="轻喵小镇">
+      <section id="town-home" class="town-screen" aria-labelledby="town-title">
+        <header class="town-hero">
+          <h1 id="town-title"><span class="visually-hidden">轻喵推鱼记</span></h1>
+          <div class="town-hero-caption"><span>奶糖小镇</span><strong class="town-points" data-points>装修积分 1</strong></div>
+        </header>
+        <div class="town-map" aria-label="小镇地图">
+          <button type="button" class="map-door map-kitchen" data-scene="workshop"><strong>轻喵厨房</strong><span id="map-workshop">待装修</span></button>
+          <button type="button" class="map-door map-shop" data-scene="shop"><strong>蒸鱼铺</strong><span id="map-shop">筹备中</span></button>
+        </div>
+        <section class="town-card town-goal">
+          <div class="town-guide art art-player" aria-hidden="true"></div>
+          <div><h2 id="town-goal-title"></h2><p id="town-goal-copy"></p></div>
+        </section>
+        <div class="town-buttons town-home-actions">
+          <button class="town-primary" type="button" data-puzzle="levels" id="town-levels">推鱼闯关</button>
+          <button class="town-secondary" type="button" id="town-recipes">食谱册</button>
+        </div>
+      </section>
+      <section id="town-workshop" class="town-screen" aria-labelledby="workshop-title" hidden>
+        <header class="town-bar"><button type="button" class="town-back" data-scene="home">‹ 小镇</button><strong class="town-points" data-points></strong></header>
+        <div class="town-heading"><h2 id="workshop-title">轻喵厨房</h2><p id="workshop-progress"></p></div>
+        <div class="room kitchen-room" id="kitchen-room" aria-label="轻喵厨房装修位置">
+          <div class="room-wall"></div><div class="room-floor"></div><div class="room-window"></div>
+          <div class="room-pipe" aria-hidden="true"></div><div class="room-wire" aria-hidden="true"></div>
+          <div class="room-curtain" aria-hidden="true"></div><div class="room-lamp" aria-hidden="true"></div>
+          <div class="room-counter" aria-hidden="true"></div><div class="room-sink" aria-hidden="true"></div>
+          <div class="room-steamer" aria-hidden="true"></div><div class="room-season" aria-hidden="true"></div>
+          <div class="room-steam" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="room-water" aria-hidden="true"></div>
+          <div class="room-character art art-player" aria-hidden="true"></div>
+          <div class="room-slots" id="kitchen-slots"></div>
+        </div>
+        <section class="town-card station-card" id="workshop-card" aria-live="polite"></section>
+        <div class="town-buttons town-room-actions"><button type="button" class="town-secondary" data-puzzle="levels">推鱼赚积分</button></div>
+      </section>
+      <section id="town-shop" class="town-screen shop-screen" aria-labelledby="shop-title" hidden>
+        <header class="town-bar"><button type="button" class="town-back" data-scene="home">‹ 小镇</button><strong class="town-points" data-points></strong></header>
+        <div class="town-heading"><h2 id="shop-title">蒸鱼铺</h2><p id="shop-progress"></p></div>
+        <div class="room fish-shop" id="fish-shop" aria-label="蒸鱼铺内部">
+          <div class="room-wall"></div><div class="room-floor"></div><div class="room-window"></div>
+          <span class="shop-sign" id="shop-sign">筹备中</span>
+          <div class="shop-awning" aria-hidden="true"></div><div class="shop-counter" aria-hidden="true"></div>
+          <div class="shop-banquette" aria-hidden="true"></div><div class="shop-table" aria-hidden="true"></div>
+          <div class="shop-dish art" id="shop-dish" aria-hidden="true" hidden></div>
+          <div class="shop-guest cat-face" id="shop-guest" aria-hidden="true" hidden><i></i></div>
+          <div class="room-character art art-player" aria-hidden="true"></div>
+          <div class="room-slots" id="shop-slots"></div>
+        </div>
+        <section class="town-card station-card" id="shop-card" aria-live="polite"></section>
+        <div class="town-buttons town-room-actions"><button type="button" class="town-secondary" id="guests-open">客人手册 <span id="guests-count"></span></button></div>
+      </section>
+    </section>
+    <div class="kitchen" id="puzzle-screen" hidden>
+      <div class="puzzle-nav"><button type="button" class="town-back" id="puzzle-back">‹ 小镇</button></div>
       <header class="hero">
         <h1><span class="visually-hidden">轻喵推鱼记</span></h1>
       </header>
@@ -29,6 +84,7 @@
             <nav id="level-tabs" class="level-tabs" aria-label="选择关卡"></nav>
           </div>
         </details>
+        <p id="order-title" class="status-pill" hidden></p>
         <div class="status-pill score" aria-label="上菜进度">
           <span>上菜</span><strong id="served-count">0/1</strong>
         </div>
@@ -59,6 +115,7 @@
               <button type="button" class="candy lavender" id="replay">重玩本关</button>
               <button type="button" class="candy pink" id="next">下一关</button>
             </div>
+            <button type="button" class="recipe-link" id="result-town">返回小镇</button>
             <button type="button" class="recipe-link" id="result-recipes" hidden>查看招牌套餐</button>
           </section>
         </div>
@@ -102,7 +159,15 @@
       <p id="recipe-status"></p>
       <ul id="recipe-list"></ul>
     </dialog>
+    <dialog id="guest-book" class="recipe-book" aria-labelledby="guests-title">
+      <div class="book-head">
+        <div class="art art-steamed" aria-hidden="true"></div>
+        <h2 id="guests-title">客人手册</h2>
+        <form method="dialog"><button type="submit" class="recipe-close" aria-label="关闭客人手册">×</button></form>
+      </div>
+      <div id="guests-list"></div>
+    </dialog>
   </main>
-  <script type="module" src="./client.js?v=3"></script>
+  <script type="module" src="./client.js?v=4"></script>
 </body>
 </html>

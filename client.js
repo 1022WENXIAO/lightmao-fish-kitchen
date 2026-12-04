@@ -1,4 +1,5 @@
-import { levels, makeRound, applyAction, referenceRoute, steamGateOpen, viewFor } from './logic.js?v=3';
+import { levels, makeRound, applyAction, referenceRoute, steamGateOpen, viewFor, boardFor } from './logic.js?v=4';
+import { readTown, mergeTown, updateTown, mountTown } from './town.js?v=1';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -43,10 +44,10 @@ function readPreferences() {
     return {
       music: saved.music !== false,
       sfx: saved.sfx !== false,
-      unlocked, recipes: [...new Set(known)], completed, bestMoves,
+      unlocked, recipes: [...new Set(known)], completed, bestMoves, town: readTown(saved.town),
     };
   } catch {
-    return { music: true, sfx: true, unlocked: 0, recipes: [], completed: false, bestMoves: {} };
+    return { music: true, sfx: true, unlocked: 0, recipes: [], completed: false, bestMoves: {}, town: readTown() };
   }
 }
 
@@ -73,17 +74,26 @@ let victoryTimer = 0;
 let recordBroken = false;
 let pointer = null;
 let lastKeyAt = 0;
+let audioReady = false;
+let returnScene = 'home';
+let levelAward = 0;
+const puzzleScreen = byId('puzzle-screen');
 const tokenNodes = new Map();
+const clearedLevels = () => preferences.completed ? levels.length : preferences.unlocked;
+
+function mergeProgress(saved) {
+  preferences.unlocked = Math.max(preferences.unlocked, saved.unlocked);
+  preferences.completed ||= saved.completed;
+  preferences.recipes = [...new Set([...preferences.recipes, ...saved.recipes])];
+  for (const [levelName, steps] of Object.entries(saved.bestMoves)) {
+    preferences.bestMoves[levelName] = Math.min(preferences.bestMoves[levelName] ?? Infinity, steps);
+  }
+  preferences.town = mergeTown(preferences.town, saved.town);
+}
 
 function savePreferences() {
   try {
-    const saved = readPreferences();
-    preferences.unlocked = Math.max(preferences.unlocked, saved.unlocked);
-    preferences.completed ||= saved.completed;
-    preferences.recipes = [...new Set([...preferences.recipes, ...saved.recipes])];
-    for (const [levelName, steps] of Object.entries(saved.bestMoves)) {
-      preferences.bestMoves[levelName] = Math.min(preferences.bestMoves[levelName] ?? Infinity, steps);
-    }
+    mergeProgress(readPreferences());
     localStorage.setItem(storageKey, JSON.stringify(preferences));
   } catch {}
 }
@@ -91,7 +101,7 @@ function savePreferences() {
 function syncSound() {
   byId('music-toggle').setAttribute('aria-pressed', String(preferences.music));
   byId('sfx-toggle').setAttribute('aria-pressed', String(preferences.sfx));
-  if (started && preferences.music && !document.hidden) {
+  if (audioReady && preferences.music && !document.hidden) {
     if (song.paused) song.play().catch(() => {});
   } else {
     song.pause();
@@ -118,11 +128,14 @@ function makeArt(name) {
 }
 
 function refreshLevel() {
-  const { rows, name } = levels[state.level];
+  const { rows, name } = boardFor(state);
   board.style.setProperty('--cols', rows[0].length);
   board.style.setProperty('--rows', rows.length);
   byId('level-name').textContent = name;
   byId('level-number').textContent = '第 ' + (state.level + 1) + ' 关';
+  byId('level-menu').hidden = Boolean(state.order);
+  byId('order-title').hidden = !state.order;
+  byId('order-title').textContent = name;
   tiles.replaceChildren();
   tokens.replaceChildren();
   effects.replaceChildren();
@@ -191,7 +204,7 @@ function drawPiece(id, point, artName, player = false) {
 }
 
 function updateTip(gateOpened) {
-  let copy = levels[state.level].tip;
+  let copy = boardFor(state).tip;
   let notice = false;
   if (gateOpened) {
     copy = '清蒸鲜鱼上桌啦！蒸汽把门顶开了。';
@@ -241,7 +254,7 @@ function render(gateOpened = false) {
   byId('served-count').textContent = view.served + '/' + view.total;
   byId('moves').textContent = String(state.moves);
   undo.disabled = !state.history.length;
-  const clearedCount = preferences.completed ? levels.length : preferences.unlocked;
+  const clearedCount = clearedLevels();
   byId('cleared-count').textContent = '已通关 ' + clearedCount + '/' + levels.length;
   for (const [index, tab] of tabs.entries()) {
     const cleared = index < clearedCount;
@@ -267,7 +280,7 @@ function celebrate(piece, seasoning = false) {
 }
 
 function showSteam(piece) {
-  const { rows } = levels[state.level];
+  const { rows } = boardFor(state);
   for (const gate of state.gates) {
     const trail = document.createElement('span');
     trail.className = 'positioned steam-trail';
@@ -284,7 +297,7 @@ function showSteam(piece) {
 function showStuckFish() {
   const piece = state.fish.find(fish => fish.id === state.stuckId);
   const art = tokenNodes.get(piece.id).firstElementChild;
-  const tile = tiles.children[piece.y * levels[state.level].rows[0].length + piece.x];
+  const tile = tiles.children[piece.y * boardFor(state).rows[0].length + piece.x];
   art.classList.add('fish-stuck');
   tile.classList.add('stuck-tile');
   art.addEventListener('animationend', () => art.classList.remove('fish-stuck'), { once: true });
@@ -311,18 +324,22 @@ function showResult() {
       return serving;
     }));
   }
-  byId('result-title').textContent = all ? '轻喵招牌套餐' : '上菜啦！';
-  byId('result-detail').textContent = '本次 ' + state.moves + ' 步 · 推鱼 ' + state.pushes + ' 次';
+  byId('result-title').textContent = state.order ? menu[lastDish.kind].dish + '做好了！' : all ? '轻喵招牌套餐' : '上菜啦！';
+  byId('result-detail').textContent = '本次 ' + state.moves + ' 步 · 推鱼 ' + state.pushes + ' 次'
+    + (levelAward ? ' · +' + levelAward + ' 装修积分' : '');
   const best = byId('result-best');
-  best.textContent = '个人最佳 ' + preferences.bestMoves[levels[state.level].name] + ' 步'
-    + (recordBroken ? ' · 新纪录' : '');
+  best.textContent = state.order ? '回厨房就能把菜打包送出去。'
+    : '个人最佳 ' + preferences.bestMoves[levels[state.level].name] + ' 步' + (recordBroken ? ' · 新纪录' : '');
   best.toggleAttribute('data-record', recordBroken);
-  next.textContent = all ? '再玩一轮' : '下一关';
+  next.textContent = state.order ? '回厨房' : all ? '再玩一轮' : '下一关';
+  byId('replay').hidden = Boolean(state.order);
+  byId('result-town').hidden = Boolean(state.order);
   byId('result-recipes').hidden = !all;
   complete.hidden = false;
 }
 
 function start() {
+  audioReady = true;
   if (!started) {
     started = true;
     intro.hidden = true;
@@ -335,14 +352,15 @@ function clearCelebration() {
   clearTimeout(roundTimer);
   clearTimeout(victoryTimer);
   recordBroken = false;
+  levelAward = 0;
   effects.replaceChildren();
   complete.hidden = true;
 }
 
-function changeLevel(index) {
+function changeLevel(index, order = null) {
   clearCelebration();
   facing = 'right';
-  state = makeRound(index, state.playerId);
+  state = makeRound(index, state.playerId, order);
   tileLevel = -1;
   render();
 }
@@ -361,13 +379,20 @@ function dispatch(action) {
     celebrate(dish);
     if (gateOpened) showSteam(dish);
     if (state.phase !== 'playing') {
-      const levelName = levels[state.level].name;
-      const previousBest = preferences.bestMoves[levelName];
-      recordBroken = previousBest !== undefined && state.moves < previousBest;
-      preferences.bestMoves[levelName] = Math.min(previousBest ?? Infinity, state.moves);
-      preferences.unlocked = Math.max(preferences.unlocked, Math.min(state.level + 1, levels.length - 1));
+      mergeProgress(readPreferences());
+      if (state.order) {
+        preferences.town = updateTown(preferences.town, clearedLevels(), { type: 'cook', id: state.order });
+      } else {
+        const cleared = clearedLevels();
+        const levelName = levels[state.level].name;
+        const previousBest = preferences.bestMoves[levelName];
+        recordBroken = previousBest !== undefined && state.moves < previousBest;
+        preferences.bestMoves[levelName] = Math.min(previousBest ?? Infinity, state.moves);
+        preferences.unlocked = Math.max(preferences.unlocked, Math.min(state.level + 1, levels.length - 1));
+        if (state.phase === 'win') preferences.completed = true;
+        levelAward = (clearedLevels() - cleared) * 4;
+      }
       preferences.recipes = [...new Set([...preferences.recipes, ...state.fish.filter(piece => piece.served).map(piece => piece.kind)])];
-      if (state.phase === 'win') preferences.completed = true;
       savePreferences();
       roundTimer = setTimeout(showResult, 720);
       victoryTimer = setTimeout(() => sound('victory'), 650);
@@ -398,6 +423,55 @@ function showRecipes() {
   if (!recipeBook.open) recipeBook.showModal();
 }
 
+function handleTownAction(action) {
+  mergeProgress(readPreferences());
+  const nextTown = updateTown(preferences.town, clearedLevels(), action);
+  if (nextTown === preferences.town) return false;
+  preferences.town = nextTown;
+  savePreferences();
+  return true;
+}
+
+function openPuzzle(kind, from) {
+  mergeProgress(readPreferences());
+  returnScene = from;
+  byId('town-game').hidden = true;
+  puzzleScreen.hidden = false;
+  byId('puzzle-back').textContent = from === 'workshop' ? '‹ 厨房' : from === 'shop' ? '‹ 蒸鱼铺' : '‹ 小镇';
+  byId('result-town').textContent = '返回' + (from === 'workshop' ? '厨房' : from === 'shop' ? '蒸鱼铺' : '小镇');
+  changeLevel(preferences.unlocked, kind === 'levels' ? null : kind);
+  start();
+  window.scrollTo(0, 0);
+}
+
+const town = mountTown({
+  getProgress: () => ({ town: preferences.town, cleared: clearedLevels(), level: preferences.unlocked, total: levels.length }),
+  onAction: handleTownAction,
+  onPuzzle: openPuzzle,
+  onNavigate: () => {
+    clearCelebration();
+    pointer = null;
+    puzzleScreen.hidden = true;
+    byId('level-menu').open = false;
+  },
+  onRecipes: showRecipes,
+  playSound: sound,
+});
+
+byId('town-game').addEventListener('click', () => {
+  if (audioReady) return;
+  audioReady = true;
+  syncSound();
+}, { capture: true });
+byId('puzzle-back').addEventListener('click', () => town.navigate(returnScene));
+byId('result-town').addEventListener('click', () => town.navigate(returnScene));
+window.addEventListener('storage', event => {
+  if (event.key !== storageKey) return;
+  mergeProgress(readPreferences());
+  if (puzzleScreen.hidden) town.refresh();
+  else render();
+});
+
 byId('start').addEventListener('click', start);
 byId('open-recipes').addEventListener('click', showRecipes);
 byId('result-recipes').addEventListener('click', showRecipes);
@@ -405,7 +479,8 @@ undo.addEventListener('click', () => dispatch({ type: 'undo' }));
 byId('reset').addEventListener('click', () => dispatch({ type: 'reset' }));
 byId('replay').addEventListener('click', () => dispatch({ type: 'reset' }));
 next.addEventListener('click', () => {
-  if (state.phase === 'win') changeLevel(0);
+  if (state.order) town.navigate('workshop');
+  else if (state.phase === 'win') changeLevel(0);
   else dispatch({ type: 'next' });
 });
 for (const [index, tab] of tabs.entries()) {
@@ -432,7 +507,7 @@ byId('sfx-toggle').addEventListener('click', () => {
 document.addEventListener('visibilitychange', syncSound);
 
 // Mobile browsers may suppress the synthetic click immediately after a board swipe.
-byId('game').addEventListener('touchend', event => {
+puzzleScreen.addEventListener('touchend', event => {
   if (!event.cancelable || event.changedTouches.length !== 1) return;
   const control = event.target.closest('button, summary');
   if (!control || control.disabled) return;
@@ -443,7 +518,7 @@ byId('game').addEventListener('touchend', event => {
 }, { passive: false });
 
 window.addEventListener('keydown', event => {
-  if (recipeBook.open || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (puzzleScreen.hidden || recipeBook.open || event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (moveKeys[key]) {
     event.preventDefault();
@@ -497,6 +572,8 @@ function runSelfTests() {
   const short = perform(makeRound(5, id), 'RURUULDDRDRDLLLURDRUU');
   const light = perform(makeRound(5, id), 'RDRRUULULDRDRDLLLURDRUU');
   const completed = referenceRoute().reduce((s, step) => applyAction(s, id, step.action), one);
+  const steamOrder = perform(makeRound(0, id, 'steam'), 'URR');
+  const lemonOrder = perform(makeRound(0, id, 'lemon'), 'RRURD');
   return {
     'Wall blocks input without incrementing moves': { pass: bump.moves === 0 && bump.event === 'bump' },
     'Matching plate serves and undo restores the fish': { pass: served.phase === 'served' && unserved.phase === 'playing' && !unserved.fish[0].served && unserved.moves === 1 },
@@ -507,15 +584,17 @@ function runSelfTests() {
     'Only an unserved fish in a permanent corner is flagged': { pass: stuck.stuckId === 0 && bump.stuckId === null && served.stuckId === null },
     'Fewer pushes and fewer steps have different routes': { pass: short.phase === 'served' && light.phase === 'served' && short.moves < light.moves && short.pushes > light.pushes },
     'Reference actions complete all 12 levels': { pass: completed.phase === 'win' && completed.level === 11 && completed.fish.length === 3 && completed.fish.every(fish => fish.served) },
+    'Shop orders can be cooked independently of level progression': { pass: steamOrder.phase === 'served' && lemonOrder.phase === 'served' },
   };
 }
 
 window.__omGame = {
-  getState: () => viewFor(state),
+  getState: () => ({ ...viewFor(state), town: preferences.town }),
   getStats: () => ({ entities: state.fish.length + 1, tick: state.moves, audio: { musicOn: preferences.music, musicPlaying: !song.paused, effectsOn: preferences.sfx } }),
   runSelfTests,
   sendAction(action) {
-    if (action.type === 'start') start();
+    if (action.type === 'start' && puzzleScreen.hidden) openPuzzle('levels', 'home');
+    else if (action.type === 'start') start();
     else dispatch(action);
   },
 };

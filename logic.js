@@ -159,6 +159,25 @@ export const levels = [
   },
 ];
 
+export const orders = {
+  steam: {
+    name: '开张第一锅',
+    tip: '绕到莓粉鱼左边，把它推到粉色蒸盘。',
+    rows: ['#######', '#.....#', '#..p.Y#', '#.@...#', '#######'],
+  },
+  lemon: {
+    name: '常客的柠檬订单',
+    tip: '先把蓝鱼推过柠檬，再从上面把鱼送进金盘。',
+    seasoning: true,
+    rows: ['#######', '#.....#', '#@b.+.#', '#...X.#', '#######'],
+  },
+};
+orders.refill = { ...orders.steam, name: '奶泡的堂食订单' };
+
+export function boardFor(state) {
+  return state.order ? orders[state.order] : levels[state.level];
+}
+
 const directions = {
   left: { x: -1, y: 0 },
   right: { x: 1, y: 0 },
@@ -167,13 +186,13 @@ const directions = {
 };
 const maxUndo = 120;
 
-export function makeRound(level, playerId) {
+export function makeRound(level, playerId, order = null) {
   const fish = [];
   const plates = [];
   const lemons = [];
   const gates = [];
   let player = { x: 1, y: 1 };
-  levels[level].rows.forEach((row, y) => {
+  boardFor({ level, order }).rows.forEach((row, y) => {
     [...row].forEach((symbol, x) => {
       if (symbol === '@') player = { x, y };
       if ('bph'.includes(symbol)) fish.push({ id: fish.length, kind: symbol, x, y, served: false, seasoned: false });
@@ -182,7 +201,7 @@ export function makeRound(level, playerId) {
       if (symbol === 'D') gates.push({ x, y });
     });
   });
-  return { playerId, level, player, fish, plates, lemons, gates, history: [], moves: 0, pushes: 0, phase: 'playing', event: 'start', servedId: null, stuckId: null };
+  return { playerId, level, order, player, fish, plates, lemons, gates, history: [], moves: 0, pushes: 0, phase: 'playing', event: 'start', servedId: null, stuckId: null };
 }
 
 export function setup(ctx, players) {
@@ -195,7 +214,7 @@ export function validateAction(state, playerId, action) {
     case 'move': return state.phase === 'playing' && Object.hasOwn(directions, action.direction);
     case 'undo': return state.history.length > 0;
     case 'reset': return true;
-    case 'next': return state.phase === 'served';
+    case 'next': return !state.order && state.phase === 'served';
     default: return false;
   }
 }
@@ -204,8 +223,8 @@ function occupies(piece, x, y) {
   return piece.x === x && piece.y === y;
 }
 
-function isWall(level, x, y) {
-  const symbol = levels[level].rows[y]?.[x];
+function isWall(layout, x, y) {
+  const symbol = layout.rows[y]?.[x];
   return !symbol || symbol === '#';
 }
 
@@ -213,17 +232,18 @@ export function steamGateOpen(state) {
   return state.gates.length > 0 && state.fish.some(piece => piece.kind === 'p' && piece.served);
 }
 
-function inWallCorner(level, x, y) {
-  return (isWall(level, x - 1, y) || isWall(level, x + 1, y))
-    && (isWall(level, x, y - 1) || isWall(level, x, y + 1));
+function inWallCorner(layout, x, y) {
+  return (isWall(layout, x - 1, y) || isWall(layout, x + 1, y))
+    && (isWall(layout, x, y - 1) || isWall(layout, x, y + 1));
 }
 
 function move(state, delta) {
+  const layout = boardFor(state);
   const x = state.player.x + delta.x;
   const y = state.player.y + delta.y;
   const open = steamGateOpen(state);
   const blockedGate = (atX, atY) => !open && state.gates.some(gate => occupies(gate, atX, atY));
-  if (isWall(state.level, x, y)) return { ...state, event: 'bump', stuckId: null };
+  if (isWall(layout, x, y)) return { ...state, event: 'bump', stuckId: null };
   if (blockedGate(x, y)) return { ...state, event: 'gate-locked', stuckId: null };
 
   const pushed = state.fish.find(piece => occupies(piece, x, y));
@@ -233,18 +253,18 @@ function move(state, delta) {
   if (pushed) {
     const nextX = x + delta.x;
     const nextY = y + delta.y;
-    if (pushed.served || isWall(state.level, nextX, nextY) || fish.some(piece => occupies(piece, nextX, nextY))) {
+    if (pushed.served || isWall(layout, nextX, nextY) || fish.some(piece => occupies(piece, nextX, nextY))) {
       return { ...state, event: 'bump', stuckId: null };
     }
     if (blockedGate(nextX, nextY)) return { ...state, event: 'gate-locked', stuckId: null };
     const plate = state.plates.find(piece => occupies(piece, nextX, nextY));
-    const takesLemon = levels[state.level].seasoning && pushed.kind === 'b';
+    const takesLemon = layout.seasoning && pushed.kind === 'b';
     const newlySeasoned = takesLemon && !pushed.seasoned && state.lemons.some(tile => occupies(tile, nextX, nextY));
     const seasoned = pushed.seasoned || newlySeasoned;
     const matched = plate?.kind === pushed.kind;
     const served = matched && (!takesLemon || seasoned);
     fish = fish.map(piece => piece.id === pushed.id ? { ...piece, x: nextX, y: nextY, served, seasoned } : piece);
-    if (!served && inWallCorner(state.level, nextX, nextY)) stuckId = pushed.id;
+    if (!served && inWallCorner(layout, nextX, nextY)) stuckId = pushed.id;
     if (served) event = 'serve';
     else if (newlySeasoned) event = 'season';
     else if (matched) event = 'needs-seasoning';
@@ -255,7 +275,7 @@ function move(state, delta) {
   const previous = { player: state.player, fish: state.fish, moves: state.moves, pushes: state.pushes };
   return {
     ...state, player: { x, y }, fish, moves: state.moves + 1, pushes: state.pushes + Number(Boolean(pushed)),
-    phase: allServed ? (state.level + 1 === levels.length ? 'win' : 'served') : 'playing',
+    phase: allServed ? (!state.order && state.level + 1 === levels.length ? 'win' : 'served') : 'playing',
     event, stuckId, servedId: event === 'serve' || event === 'season' ? pushed.id : null,
     history: [...state.history.slice(-(maxUndo - 1)), previous],
   };
@@ -266,7 +286,7 @@ export function applyAction(state, playerId, action) {
   switch (action.type) {
     case 'move': return move(state, directions[action.direction]);
     case 'undo': return { ...state, ...state.history.at(-1), history: state.history.slice(0, -1), phase: 'playing', event: 'undo', servedId: null, stuckId: null };
-    case 'reset': return makeRound(state.level, state.playerId);
+    case 'reset': return makeRound(state.level, state.playerId, state.order);
     case 'next': return makeRound(state.level + 1, state.playerId);
     default: return state;
   }

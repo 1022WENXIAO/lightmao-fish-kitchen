@@ -1,0 +1,437 @@
+import { levels, makeRound, applyAction, referenceRoute, viewFor } from './logic.js';
+
+const byId = id => document.getElementById(id);
+const board = byId('board');
+const tiles = byId('tiles');
+const tokens = byId('tokens');
+const effects = byId('effects');
+const intro = byId('intro');
+const complete = byId('complete');
+const tip = byId('tip');
+const undo = byId('undo');
+const next = byId('next');
+const recipeBook = byId('recipe-book');
+const tabs = levels.map((_, index) => {
+  const tab = document.createElement('button');
+  tab.type = 'button';
+  tab.className = 'level-tab';
+  tab.dataset.level = String(index);
+  tab.textContent = String(index + 1);
+  return tab;
+});
+byId('level-tabs').append(...tabs);
+const moveKeys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
+const menu = {
+  b: { name: '薄荷蓝鱼', dish: '柠檬烤鱼', plate: '金盘', mark: '烤', rawArt: 'mint', cookedArt: 'grilled', sound: 'grilled' },
+  p: { name: '莓粉鱼', dish: '清蒸鲜鱼', plate: '粉盘', mark: '蒸', rawArt: 'berry', cookedArt: 'steamed', sound: 'steamed' },
+  h: { name: '奶黄金鱼', dish: '香煎奶油鱼', plate: '薄荷绿盘', mark: '煎', rawArt: 'honey', cookedArt: 'buttered', sound: 'grilled' },
+};
+const storageKey = 'lightmao-fish-kitchen.v1';
+
+function readPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    const completed = saved.completed === true;
+    const unlocked = completed ? levels.length - 1
+      : Number.isInteger(saved.unlocked) ? Math.max(0, Math.min(levels.length - 1, saved.unlocked)) : 0;
+    const known = Array.isArray(saved.recipes) ? saved.recipes.filter(kind => Object.hasOwn(menu, kind))
+      : [...(unlocked >= 1 ? ['b'] : []), ...(unlocked >= 2 ? ['p'] : [])];
+    return {
+      music: saved.music !== false,
+      sfx: saved.sfx !== false,
+      unlocked, recipes: [...new Set(known)], completed,
+    };
+  } catch {
+    return { music: true, sfx: true, unlocked: 0, recipes: [], completed: false };
+  }
+}
+
+const preferences = readPreferences();
+const song = new Audio('./assets/kitchen-theme.mp3');
+song.preload = 'metadata';
+song.loop = true;
+song.volume = .48;
+const sounds = Object.fromEntries(Object.entries({
+  step: 'step', push: 'push', bump: 'bump', 'wrong-plate': 'push',
+  grilled: 'grilled', steamed: 'steamed', victory: 'victory',
+}).map(([name, filename]) => {
+  const audio = new Audio('./assets/sfx/' + filename + '.wav');
+  audio.preload = 'auto';
+  audio.volume = name === 'step' ? .48 : .70;
+  return [name, audio];
+}));
+
+let state = makeRound(preferences.unlocked, 'lightmao');
+let started = false;
+let facing = 'right';
+let tileLevel = -1;
+let roundTimer = 0;
+let victoryTimer = 0;
+let pointer = null;
+let lastKeyAt = 0;
+const tokenNodes = new Map();
+
+function savePreferences() {
+  try {
+    const saved = readPreferences();
+    preferences.unlocked = Math.max(preferences.unlocked, saved.unlocked);
+    preferences.completed ||= saved.completed;
+    preferences.recipes = [...new Set([...preferences.recipes, ...saved.recipes])];
+    localStorage.setItem(storageKey, JSON.stringify(preferences));
+  } catch {}
+}
+
+function syncSound() {
+  byId('music-toggle').setAttribute('aria-pressed', String(preferences.music));
+  byId('sfx-toggle').setAttribute('aria-pressed', String(preferences.sfx));
+  if (started && preferences.music && !document.hidden) {
+    if (song.paused) song.play().catch(() => {});
+  } else {
+    song.pause();
+  }
+}
+
+function sound(name) {
+  const source = sounds[name];
+  if (!preferences.sfx || !source || document.hidden) return;
+  source.currentTime = 0;
+  source.play().catch(() => {});
+}
+
+function place(element, point) {
+  element.style.setProperty('--x', point.x);
+  element.style.setProperty('--y', point.y);
+}
+
+function makeArt(name) {
+  const art = document.createElement('div');
+  art.className = 'art art-' + name;
+  return art;
+}
+
+function refreshLevel() {
+  const { rows, name } = levels[state.level];
+  board.style.setProperty('--cols', rows[0].length);
+  board.style.setProperty('--rows', rows.length);
+  byId('level-name').textContent = name;
+  byId('level-number').textContent = '第 ' + (state.level + 1) + ' 关';
+  tiles.replaceChildren();
+  tokens.replaceChildren();
+  effects.replaceChildren();
+  tokenNodes.clear();
+  const tileNodes = [];
+  rows.forEach((row, y) => {
+    [...row].forEach((cell, x) => {
+      const tile = document.createElement('div');
+      tile.className = cell === '#' ? 'tile wall' : 'tile floor' + ((x + y) % 2 ? ' alt' : '');
+      const target = state.plates.find(plate => plate.x === x && plate.y === y);
+      if (target) {
+        const kind = menu[target.kind];
+        tile.classList.add('target');
+        if (target.kind === 'p') tile.classList.add('berry');
+        if (target.kind === 'h') tile.classList.add('honey');
+        tile.dataset.plate = target.kind;
+        tile.dataset.x = String(x);
+        tile.dataset.y = String(y);
+        tile.append(makeArt('plate'));
+        const stamp = document.createElement('span');
+        stamp.className = 'stamp';
+        stamp.textContent = kind.mark;
+        tile.append(stamp);
+      }
+      if (cell === '+') {
+        tile.classList.add('lemon-tile');
+        tile.append(makeArt('lemon'));
+      }
+      tileNodes.push(tile);
+    });
+  });
+  tiles.append(...tileNodes);
+  byId('order-chips').replaceChildren(...state.plates.map(({ kind }) => {
+    const chip = document.createElement('span');
+    chip.className = 'order-chip' + (kind === 'p' ? ' berry' : kind === 'h' ? ' honey' : '');
+    chip.textContent = menu[kind].name + ' → ' + menu[kind].dish;
+    return chip;
+  }));
+  tileLevel = state.level;
+}
+
+function drawPiece(id, point, artName, player = false) {
+  let node = tokenNodes.get(id);
+  if (!node) {
+    node = document.createElement('div');
+    node.className = 'positioned token';
+    node.append(makeArt(artName));
+    if (player) node.dataset.player = '';
+    else node.dataset.fish = String(id);
+    tokens.append(node);
+    tokenNodes.set(id, node);
+  }
+  place(node, point);
+  node.firstElementChild.className = 'art art-' + artName;
+  if (player) node.dataset.face = facing;
+  else {
+    node.dataset.served = String(point.served);
+    node.dataset.seasoned = String(point.seasoned && !point.served);
+  }
+}
+
+function updateTip() {
+  let copy = levels[state.level].tip;
+  let notice = false;
+  if (state.event === 'wrong-plate') {
+    copy = '餐盘不匹配，可以继续把鱼推走。';
+    notice = true;
+  } else if (state.event === 'needs-seasoning') {
+    copy = '还差一点柠檬味，先把蓝鱼推过柠檬格。';
+    notice = true;
+  } else if (state.event === 'season') {
+    copy = '调味好了！现在可以把蓝鱼送上金盘。';
+    notice = true;
+  } else if (state.event === 'bump') {
+    copy = '这一步走不通，换个方向试试。';
+    notice = true;
+  } else if (state.event === 'serve') {
+    const cooked = state.fish.find(piece => piece.id === state.servedId);
+    copy = menu[cooked.kind].dish + '上桌啦！';
+    notice = true;
+  }
+  if (tip.textContent !== copy) tip.textContent = copy;
+  tip.dataset.notice = String(notice);
+}
+
+function render() {
+  if (tileLevel !== state.level) refreshLevel();
+  drawPiece('player', state.player, 'player', true);
+  for (const piece of state.fish) {
+    const item = menu[piece.kind];
+    drawPiece(piece.id, piece, piece.served ? item.cookedArt : item.rawArt);
+  }
+  for (const tile of tiles.querySelectorAll('.target')) {
+    tile.classList.toggle('occupied', state.fish.some(piece => piece.served && piece.x === Number(tile.dataset.x) && piece.y === Number(tile.dataset.y)));
+  }
+  const view = viewFor(state);
+  byId('served-count').textContent = view.served + '/' + view.total;
+  byId('moves').textContent = String(state.moves);
+  undo.disabled = !state.history.length;
+  const clearedCount = preferences.completed ? levels.length : preferences.unlocked;
+  byId('cleared-count').textContent = '已通关 ' + clearedCount + '/' + levels.length;
+  for (const [index, tab] of tabs.entries()) {
+    const cleared = index < clearedCount;
+    tab.disabled = index > preferences.unlocked;
+    tab.toggleAttribute('data-cleared', cleared);
+    if (index === state.level) tab.setAttribute('aria-current', 'step');
+    else tab.removeAttribute('aria-current');
+    const progress = cleared ? '已通关' : tab.disabled ? '未解锁' : '已解锁';
+    tab.setAttribute('aria-label', '第' + (index + 1) + '关 ' + levels[index].name + '，' + progress);
+  }
+  updateTip();
+}
+
+function celebrate(piece, seasoning = false) {
+  if (!piece) return;
+  const sparkle = document.createElement('div');
+  sparkle.className = 'positioned effect';
+  sparkle.textContent = '✦';
+  place(sparkle, piece);
+  effects.append(sparkle);
+  sparkle.addEventListener('animationend', () => sparkle.remove(), { once: true });
+  sound(seasoning ? 'push' : menu[piece.kind].sound);
+}
+
+function showResult() {
+  const all = state.phase === 'win';
+  const lastDish = state.fish.find(piece => piece.id === state.servedId) ?? state.fish[0];
+  byId('result-art').className = 'result-art art art-' + menu[lastDish.kind].cookedArt;
+  byId('result-title').textContent = all ? '招牌套餐上齐啦！' : '上菜啦！';
+  byId('result-detail').textContent = '用 ' + state.moves + ' 步完成' + (all ? '最后一关。' : '「' + levels[state.level].name + '」。');
+  next.textContent = all ? '再玩一轮' : '下一关';
+  byId('result-recipes').hidden = !all;
+  complete.hidden = false;
+}
+
+function start() {
+  if (!started) {
+    started = true;
+    intro.hidden = true;
+    byId('start').blur();
+  }
+  syncSound();
+}
+
+function clearCelebration() {
+  clearTimeout(roundTimer);
+  clearTimeout(victoryTimer);
+  effects.replaceChildren();
+  complete.hidden = true;
+}
+
+function changeLevel(index) {
+  clearCelebration();
+  facing = 'right';
+  state = makeRound(index, state.playerId);
+  tileLevel = -1;
+  render();
+}
+
+function dispatch(action) {
+  start();
+  const previous = state;
+  state = applyAction(state, state.playerId, action);
+  if (previous === state) return;
+  if (action.type === 'move' && (action.direction === 'left' || action.direction === 'right')) facing = action.direction;
+  if (action.type !== 'move') clearCelebration();
+  if (action.type === 'reset' || action.type === 'next') tileLevel = -1;
+  if (state.event === 'serve') {
+    celebrate(state.fish.find(piece => piece.id === state.servedId));
+    if (state.phase !== 'playing') {
+      preferences.unlocked = Math.max(preferences.unlocked, Math.min(state.level + 1, levels.length - 1));
+      preferences.recipes = [...new Set([...preferences.recipes, ...state.fish.filter(piece => piece.served).map(piece => piece.kind)])];
+      if (state.phase === 'win') preferences.completed = true;
+      savePreferences();
+      roundTimer = setTimeout(showResult, 720);
+      victoryTimer = setTimeout(() => sound('victory'), 650);
+    }
+  } else if (state.event === 'season') {
+    celebrate(state.fish.find(piece => piece.id === state.servedId), true);
+  } else {
+    sound(state.event === 'needs-seasoning' ? 'bump' : state.event);
+  }
+  render();
+}
+
+function showRecipes() {
+  byId('recipe-status').textContent = preferences.completed
+    ? '已解锁轻喵的招牌套餐。'
+    : '完成关卡，把做过的菜收进食谱册。';
+  byId('recipe-list').replaceChildren(...Object.entries(menu).map(([kind, item]) => {
+    const row = document.createElement('li');
+    const known = preferences.recipes.includes(kind);
+    row.dataset.known = String(known);
+    row.append(makeArt(known ? item.cookedArt : 'plate'));
+    const text = document.createElement('span');
+    text.textContent = known ? item.dish : '待解锁';
+    row.append(text);
+    return row;
+  }));
+  if (!recipeBook.open) recipeBook.showModal();
+}
+
+byId('start').addEventListener('click', start);
+byId('open-recipes').addEventListener('click', showRecipes);
+byId('result-recipes').addEventListener('click', showRecipes);
+undo.addEventListener('click', () => dispatch({ type: 'undo' }));
+byId('reset').addEventListener('click', () => dispatch({ type: 'reset' }));
+byId('replay').addEventListener('click', () => dispatch({ type: 'reset' }));
+next.addEventListener('click', () => {
+  if (state.phase === 'win') changeLevel(0);
+  else dispatch({ type: 'next' });
+});
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click', () => {
+    byId('level-menu').open = false;
+    start();
+    if (index !== state.level) changeLevel(index);
+  });
+}
+for (const button of document.querySelectorAll('[data-direction]')) {
+  button.addEventListener('click', () => dispatch({ type: 'move', direction: button.dataset.direction }));
+}
+byId('music-toggle').addEventListener('click', () => {
+  preferences.music = !preferences.music;
+  savePreferences();
+  syncSound();
+});
+byId('sfx-toggle').addEventListener('click', () => {
+  preferences.sfx = !preferences.sfx;
+  savePreferences();
+  syncSound();
+  if (preferences.sfx && started) sound('push');
+});
+document.addEventListener('visibilitychange', syncSound);
+
+// Mobile browsers may suppress the synthetic click immediately after a board swipe.
+byId('game').addEventListener('touchend', event => {
+  if (!event.cancelable || event.changedTouches.length !== 1) return;
+  const control = event.target.closest('button, summary');
+  if (!control || control.disabled) return;
+  const point = event.changedTouches[0];
+  if (!control.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
+  event.preventDefault();
+  control.click();
+}, { passive: false });
+
+window.addEventListener('keydown', event => {
+  if (recipeBook.open || event.ctrlKey || event.metaKey || event.altKey) return;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (moveKeys[key]) {
+    event.preventDefault();
+    if (event.repeat && performance.now() - lastKeyAt < 130) return;
+    lastKeyAt = performance.now();
+    dispatch({ type: 'move', direction: moveKeys[key] });
+  } else if (!event.repeat && (key === 'z' || key === 'r')) {
+    event.preventDefault();
+    dispatch({ type: key === 'z' ? 'undo' : 'reset' });
+  }
+});
+
+board.addEventListener('pointerdown', event => {
+  if (!started || state.phase !== 'playing' || !event.isPrimary) return;
+  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  board.setPointerCapture(event.pointerId);
+});
+board.addEventListener('pointerup', event => {
+  if (pointer?.id !== event.pointerId) return;
+  const dx = event.clientX - pointer.x;
+  const dy = event.clientY - pointer.y;
+  pointer = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 17) return;
+  const direction = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+  dispatch({ type: 'move', direction });
+});
+board.addEventListener('pointercancel', () => { pointer = null; });
+
+function runSelfTests() {
+  const id = 'test';
+  const one = makeRound(0, id);
+  const perform = (level, sequence) => [...sequence].reduce((s, letter) => applyAction(s, id, {
+    type: 'move', direction: { L: 'left', R: 'right', U: 'up', D: 'down' }[letter],
+  }), level);
+  const bump = perform(one, 'L');
+  const served = perform(one, 'RR');
+  const unserved = applyAction(served, id, { type: 'undo' });
+  const third = makeRound(2, id);
+  const passedWrong = perform(third, 'RUDLLUURR');
+  const blockedNear = perform(third, 'ULURR');
+  const nine = makeRound(8, id);
+  const seasoned = perform(nine, 'RR');
+  const cookedLemon = perform(seasoned, 'R');
+  const rawByPlate = { ...nine, player: {x: 3, y: 2}, fish: [{...nine.fish[0], x: 4, y: 2}] };
+  const unseasoned = perform(rawByPlate, 'R');
+  const completed = referenceRoute().reduce((s, step) => applyAction(s, id, step.action), one);
+  return {
+    'Wall blocks input without incrementing moves': { pass: bump.moves === 0 && bump.event === 'bump' },
+    'Matching plate serves and undo restores the fish': { pass: served.phase === 'served' && unserved.phase === 'playing' && !unserved.fish[0].served && unserved.moves === 1 },
+    'Wrong plate permits a raw fish to pass through': { pass: passedWrong.event === 'wrong-plate' && passedWrong.fish.some(fish => fish.kind === 'p' && !fish.served && fish.x === 4 && fish.y === 2) },
+    'Early near plate locks its corridor tile': { pass: blockedNear.fish.some(fish => fish.kind === 'b' && fish.served && fish.x === 4) && blockedNear.phase === 'playing' },
+    'Lemon travel persists and seasoning is required': { pass: seasoned.event === 'season' && seasoned.fish[0].seasoned && cookedLemon.fish[0].served && unseasoned.event === 'needs-seasoning' && !unseasoned.fish[0].served },
+    'Reference actions complete all 12 levels': { pass: completed.phase === 'win' && completed.level === 11 && completed.fish.length === 3 && completed.fish.every(fish => fish.served) },
+  };
+}
+
+window.__omGame = {
+  getState: () => viewFor(state),
+  getStats: () => ({ entities: state.fish.length + 1, tick: state.moves, audio: { musicOn: preferences.music, musicPlaying: !song.paused, effectsOn: preferences.sfx } }),
+  runSelfTests,
+  sendAction(action) {
+    if (action.type === 'start') start();
+    else dispatch(action);
+  },
+};
+
+if (preferences.unlocked > 0) {
+  byId('intro-copy').textContent = '从上次解锁的关卡继续，也可以在上方选关重玩。';
+  byId('start').textContent = (preferences.completed ? '重玩第 ' : '继续第 ') + (state.level + 1) + ' 关';
+}
+syncSound();
+render();

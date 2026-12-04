@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7e4f4">
+  <title>轻喵推鱼记</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="https://cloud.umami.is/script.js"
+          data-website-id="b5223497-75fb-4d23-8676-46fc0e929302"
+          data-domains="1022wenxiao.github.io" data-do-not-track="true"
+          data-exclude-search="true" data-exclude-hash="true"></script>
+</head>
+<body>
+  <main id="game">
+    <div class="kitchen">
+      <header class="hero">
+        <h1><span class="visually-hidden">轻喵推鱼记</span></h1>
+      </header>
+
+      <div class="stage-head">
+        <details id="level-menu" class="level-menu">
+          <summary class="status-pill level-pill">
+            <span id="level-number">第 1 关</span><span class="chevron" aria-hidden="true"></span>
+          </summary>
+          <div class="level-panel">
+            <p id="level-name">先来一盘</p>
+            <p id="cleared-count">已通关 0/12</p>
+            <nav id="level-tabs" class="level-tabs" aria-label="选择关卡"></nav>
+          </div>
+        </details>
+        <div class="status-pill score" aria-label="上菜进度">
+          <span>上菜</span><strong id="served-count">0/1</strong>
+        </div>
+      </div>
+
+      <section class="tray" aria-label="推鱼棋盘">
+        <div id="board" class="board">
+          <div id="tiles" class="tiles" aria-hidden="true"></div>
+          <div id="tokens" class="tokens" aria-hidden="true"></div>
+          <div id="effects" class="effects" aria-hidden="true"></div>
+        </div>
+        <div id="intro" class="veil">
+          <section class="glass intro-card" aria-label="游戏开始">
+            <div class="welcome-hero art art-player" aria-hidden="true"></div>
+            <h2>轻喵来上菜</h2>
+            <p id="intro-copy">把小鱼推到对应的餐盘上。</p>
+            <button type="button" class="candy pink" id="start">开始推鱼</button>
+          </section>
+        </div>
+        <div id="complete" class="veil" hidden>
+          <section class="glass result-card" aria-label="关卡结果">
+            <div id="result-art" class="result-art art art-grilled" aria-hidden="true"></div>
+            <h2 id="result-title">上菜啦！</h2>
+            <p id="result-detail"></p>
+            <div class="result-actions">
+              <button type="button" class="candy lavender" id="replay">重玩本关</button>
+              <button type="button" class="candy pink" id="next">下一关</button>
+            </div>
+            <button type="button" class="recipe-link" id="result-recipes" hidden>查看招牌套餐</button>
+          </section>
+        </div>
+      </section>
+
+      <div class="action-deck">
+        <div class="utility" aria-label="棋盘操作">
+          <button type="button" id="undo" class="candy lavender" disabled><span aria-hidden="true">↶</span> 撤销</button>
+          <button type="button" id="reset" class="candy pink"><span aria-hidden="true">⟳</span> 重来</button>
+        </div>
+
+        <div class="assistance">
+          <p id="tip" aria-live="polite"></p>
+          <details class="options-menu">
+            <summary>设置</summary>
+            <div class="options-panel">
+              <div class="audio-settings" aria-label="声音设置">
+                <button type="button" class="audio-button" id="music-toggle" aria-pressed="true">♫ 音乐</button>
+                <button type="button" class="audio-button" id="sfx-toggle" aria-pressed="true">音效</button>
+                <button type="button" class="audio-button" id="open-recipes">食谱册</button>
+                <div class="step-count">步数 <strong id="moves">0</strong></div>
+              </div>
+              <div class="direction-pad" aria-label="移动轻喵">
+                <button type="button" class="direction" id="move-left" data-direction="left" aria-label="向左移动">←</button>
+                <button type="button" class="direction" id="move-up" data-direction="up" aria-label="向上移动">↑</button>
+                <button type="button" class="direction" id="move-down" data-direction="down" aria-label="向下移动">↓</button>
+                <button type="button" class="direction" id="move-right" data-direction="right" aria-label="向右移动">→</button>
+              </div>
+              <div id="order-chips" class="order-chips" aria-label="本关菜单"></div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+    <dialog id="recipe-book" class="recipe-book" aria-labelledby="recipe-title">
+      <div class="book-head">
+        <div class="art art-recipe" aria-hidden="true"></div>
+        <h2 id="recipe-title">轻喵的食谱册</h2>
+        <form method="dialog"><button type="submit" class="recipe-close" aria-label="关闭食谱册">×</button></form>
+      </div>
+      <p id="recipe-status"></p>
+      <ul id="recipe-list"></ul>
+    </dialog>
+  </main>
+  <script type="module" src="./client.js"></script>
+</body>
+</html>

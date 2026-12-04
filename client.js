@@ -1,4 +1,4 @@
-import { levels, makeRound, applyAction, referenceRoute, viewFor } from './logic.js';
+import { levels, makeRound, applyAction, referenceRoute, steamGateOpen, viewFor } from './logic.js?v=3';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -36,13 +36,17 @@ function readPreferences() {
       : Number.isInteger(saved.unlocked) ? Math.max(0, Math.min(levels.length - 1, saved.unlocked)) : 0;
     const known = Array.isArray(saved.recipes) ? saved.recipes.filter(kind => Object.hasOwn(menu, kind))
       : [...(unlocked >= 1 ? ['b'] : []), ...(unlocked >= 2 ? ['p'] : [])];
+    const bestMoves = Object.fromEntries(levels.flatMap(({ name }) => {
+      const steps = saved.bestMoves?.[name];
+      return Number.isSafeInteger(steps) && steps > 0 ? [[name, steps]] : [];
+    }));
     return {
       music: saved.music !== false,
       sfx: saved.sfx !== false,
-      unlocked, recipes: [...new Set(known)], completed,
+      unlocked, recipes: [...new Set(known)], completed, bestMoves,
     };
   } catch {
-    return { music: true, sfx: true, unlocked: 0, recipes: [], completed: false };
+    return { music: true, sfx: true, unlocked: 0, recipes: [], completed: false, bestMoves: {} };
   }
 }
 
@@ -53,11 +57,10 @@ song.loop = true;
 song.volume = .48;
 const sounds = Object.fromEntries(Object.entries({
   step: 'step', push: 'push', bump: 'bump', 'wrong-plate': 'push',
-  grilled: 'grilled', steamed: 'steamed', victory: 'victory',
+  grilled: 'grilled', steamed: 'steamed', victory: 'victory', 'steam-door': 'steam-door',
 }).map(([name, filename]) => {
   const audio = new Audio('./assets/sfx/' + filename + '.wav');
   audio.preload = 'auto';
-  audio.volume = name === 'step' ? .48 : .70;
   return [name, audio];
 }));
 
@@ -67,6 +70,7 @@ let facing = 'right';
 let tileLevel = -1;
 let roundTimer = 0;
 let victoryTimer = 0;
+let recordBroken = false;
 let pointer = null;
 let lastKeyAt = 0;
 const tokenNodes = new Map();
@@ -77,6 +81,9 @@ function savePreferences() {
     preferences.unlocked = Math.max(preferences.unlocked, saved.unlocked);
     preferences.completed ||= saved.completed;
     preferences.recipes = [...new Set([...preferences.recipes, ...saved.recipes])];
+    for (const [levelName, steps] of Object.entries(saved.bestMoves)) {
+      preferences.bestMoves[levelName] = Math.min(preferences.bestMoves[levelName] ?? Infinity, steps);
+    }
     localStorage.setItem(storageKey, JSON.stringify(preferences));
   } catch {}
 }
@@ -91,9 +98,10 @@ function syncSound() {
   }
 }
 
-function sound(name) {
+function sound(name, volume = name === 'step' ? .48 : .70) {
   const source = sounds[name];
   if (!preferences.sfx || !source || document.hidden) return;
+  source.volume = volume;
   source.currentTime = 0;
   source.play().catch(() => {});
 }
@@ -143,6 +151,12 @@ function refreshLevel() {
         tile.classList.add('lemon-tile');
         tile.append(makeArt('lemon'));
       }
+      if (cell === 'D') {
+        tile.classList.add('steam-door');
+        const panel = document.createElement('span');
+        panel.className = 'steam-door-panel';
+        tile.append(panel);
+      }
       tileNodes.push(tile);
     });
   });
@@ -176,10 +190,19 @@ function drawPiece(id, point, artName, player = false) {
   }
 }
 
-function updateTip() {
+function updateTip(gateOpened) {
   let copy = levels[state.level].tip;
   let notice = false;
-  if (state.event === 'wrong-plate') {
+  if (gateOpened) {
+    copy = '清蒸鲜鱼上桌啦！蒸汽把门顶开了。';
+    notice = true;
+  } else if (state.stuckId !== null) {
+    copy = '小鱼卡在墙角了，可以撤销一步。';
+    notice = true;
+  } else if (state.event === 'gate-locked') {
+    copy = '门还关着，先把粉鱼送上蒸盘。';
+    notice = true;
+  } else if (state.event === 'wrong-plate') {
     copy = '餐盘不匹配，可以继续把鱼推走。';
     notice = true;
   } else if (state.event === 'needs-seasoning') {
@@ -200,7 +223,7 @@ function updateTip() {
   tip.dataset.notice = String(notice);
 }
 
-function render() {
+function render(gateOpened = false) {
   if (tileLevel !== state.level) refreshLevel();
   drawPiece('player', state.player, 'player', true);
   for (const piece of state.fish) {
@@ -209,6 +232,10 @@ function render() {
   }
   for (const tile of tiles.querySelectorAll('.target')) {
     tile.classList.toggle('occupied', state.fish.some(piece => piece.served && piece.x === Number(tile.dataset.x) && piece.y === Number(tile.dataset.y)));
+  }
+  const gateIsOpen = steamGateOpen(state);
+  for (const tile of tiles.querySelectorAll('.steam-door')) {
+    tile.classList.toggle('door-open', gateIsOpen);
   }
   const view = viewFor(state);
   byId('served-count').textContent = view.served + '/' + view.total;
@@ -225,7 +252,7 @@ function render() {
     const progress = cleared ? '已通关' : tab.disabled ? '未解锁' : '已解锁';
     tab.setAttribute('aria-label', '第' + (index + 1) + '关 ' + levels[index].name + '，' + progress);
   }
-  updateTip();
+  updateTip(gateOpened);
 }
 
 function celebrate(piece, seasoning = false) {
@@ -239,12 +266,57 @@ function celebrate(piece, seasoning = false) {
   sound(seasoning ? 'push' : menu[piece.kind].sound);
 }
 
+function showSteam(piece) {
+  const { rows } = levels[state.level];
+  for (const gate of state.gates) {
+    const trail = document.createElement('span');
+    trail.className = 'positioned steam-trail';
+    place(trail, piece);
+    trail.style.setProperty('--travel-x', (gate.x - piece.x) * board.clientWidth / rows[0].length + 'px');
+    trail.style.setProperty('--travel-y', (gate.y - piece.y) * board.clientHeight / rows.length + 'px');
+    for (let i = 0; i < 3; i++) trail.append(document.createElement('i'));
+    effects.append(trail);
+    trail.lastElementChild.addEventListener('animationend', () => trail.remove(), { once: true });
+  }
+  sound('steam-door', .58);
+}
+
+function showStuckFish() {
+  const piece = state.fish.find(fish => fish.id === state.stuckId);
+  const art = tokenNodes.get(piece.id).firstElementChild;
+  const tile = tiles.children[piece.y * levels[state.level].rows[0].length + piece.x];
+  art.classList.add('fish-stuck');
+  tile.classList.add('stuck-tile');
+  art.addEventListener('animationend', () => art.classList.remove('fish-stuck'), { once: true });
+  tile.addEventListener('animationend', () => tile.classList.remove('stuck-tile'), { once: true });
+  sound('bump', .32);
+}
+
 function showResult() {
   const all = state.phase === 'win';
   const lastDish = state.fish.find(piece => piece.id === state.servedId) ?? state.fish[0];
-  byId('result-art').className = 'result-art art art-' + menu[lastDish.kind].cookedArt;
-  byId('result-title').textContent = all ? '招牌套餐上齐啦！' : '上菜啦！';
-  byId('result-detail').textContent = '用 ' + state.moves + ' 步完成' + (all ? '最后一关。' : '「' + levels[state.level].name + '」。');
+  const art = byId('result-art');
+  art.className = 'result-art art art-' + menu[lastDish.kind].cookedArt;
+  art.hidden = all;
+  const platter = byId('final-platter');
+  platter.hidden = !all;
+  if (all) {
+    platter.replaceChildren(...Object.entries(menu).filter(([kind]) =>
+      state.fish.some(piece => piece.kind === kind && piece.served)
+    ).map(([, dish]) => {
+      const serving = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = dish.dish;
+      serving.append(makeArt(dish.cookedArt), label);
+      return serving;
+    }));
+  }
+  byId('result-title').textContent = all ? '轻喵招牌套餐' : '上菜啦！';
+  byId('result-detail').textContent = '本次 ' + state.moves + ' 步 · 推鱼 ' + state.pushes + ' 次';
+  const best = byId('result-best');
+  best.textContent = '个人最佳 ' + preferences.bestMoves[levels[state.level].name] + ' 步'
+    + (recordBroken ? ' · 新纪录' : '');
+  best.toggleAttribute('data-record', recordBroken);
   next.textContent = all ? '再玩一轮' : '下一关';
   byId('result-recipes').hidden = !all;
   complete.hidden = false;
@@ -262,6 +334,7 @@ function start() {
 function clearCelebration() {
   clearTimeout(roundTimer);
   clearTimeout(victoryTimer);
+  recordBroken = false;
   effects.replaceChildren();
   complete.hidden = true;
 }
@@ -282,9 +355,16 @@ function dispatch(action) {
   if (action.type === 'move' && (action.direction === 'left' || action.direction === 'right')) facing = action.direction;
   if (action.type !== 'move') clearCelebration();
   if (action.type === 'reset' || action.type === 'next') tileLevel = -1;
+  const gateOpened = state.event === 'serve' && steamGateOpen(state) && !steamGateOpen(previous);
   if (state.event === 'serve') {
-    celebrate(state.fish.find(piece => piece.id === state.servedId));
+    const dish = state.fish.find(piece => piece.id === state.servedId);
+    celebrate(dish);
+    if (gateOpened) showSteam(dish);
     if (state.phase !== 'playing') {
+      const levelName = levels[state.level].name;
+      const previousBest = preferences.bestMoves[levelName];
+      recordBroken = previousBest !== undefined && state.moves < previousBest;
+      preferences.bestMoves[levelName] = Math.min(previousBest ?? Infinity, state.moves);
       preferences.unlocked = Math.max(preferences.unlocked, Math.min(state.level + 1, levels.length - 1));
       preferences.recipes = [...new Set([...preferences.recipes, ...state.fish.filter(piece => piece.served).map(piece => piece.kind)])];
       if (state.phase === 'win') preferences.completed = true;
@@ -294,10 +374,11 @@ function dispatch(action) {
     }
   } else if (state.event === 'season') {
     celebrate(state.fish.find(piece => piece.id === state.servedId), true);
-  } else {
-    sound(state.event === 'needs-seasoning' ? 'bump' : state.event);
+  } else if (state.stuckId === null) {
+    sound(['needs-seasoning', 'gate-locked'].includes(state.event) ? 'bump' : state.event);
   }
-  render();
+  render(gateOpened);
+  if (state.stuckId !== null) showStuckFish();
 }
 
 function showRecipes() {
@@ -400,14 +481,21 @@ function runSelfTests() {
   const bump = perform(one, 'L');
   const served = perform(one, 'RR');
   const unserved = applyAction(served, id, { type: 'undo' });
-  const third = makeRound(2, id);
+  const third = makeRound(3, id);
   const passedWrong = perform(third, 'RUDLLUURR');
   const blockedNear = perform(third, 'ULURR');
-  const nine = makeRound(8, id);
+  const nine = makeRound(6, id);
   const seasoned = perform(nine, 'RR');
   const cookedLemon = perform(seasoned, 'R');
   const rawByPlate = { ...nine, player: {x: 3, y: 2}, fish: [{...nine.fish[0], x: 4, y: 2}] };
   const unseasoned = perform(rawByPlate, 'R');
+  const steam = makeRound(4, id);
+  const blockedSteam = perform(steam, 'RRR');
+  const openSteam = perform(steam, 'RRU');
+  const undoneSteam = applyAction(openSteam, id, { type: 'undo' });
+  const stuck = perform(one, 'URDRDL');
+  const short = perform(makeRound(5, id), 'RURUULDDRDRDLLLURDRUU');
+  const light = perform(makeRound(5, id), 'RDRRUULULDRDRDLLLURDRUU');
   const completed = referenceRoute().reduce((s, step) => applyAction(s, id, step.action), one);
   return {
     'Wall blocks input without incrementing moves': { pass: bump.moves === 0 && bump.event === 'bump' },
@@ -415,6 +503,9 @@ function runSelfTests() {
     'Wrong plate permits a raw fish to pass through': { pass: passedWrong.event === 'wrong-plate' && passedWrong.fish.some(fish => fish.kind === 'p' && !fish.served && fish.x === 4 && fish.y === 2) },
     'Early near plate locks its corridor tile': { pass: blockedNear.fish.some(fish => fish.kind === 'b' && fish.served && fish.x === 4) && blockedNear.phase === 'playing' },
     'Lemon travel persists and seasoning is required': { pass: seasoned.event === 'season' && seasoned.fish[0].seasoned && cookedLemon.fish[0].served && unseasoned.event === 'needs-seasoning' && !unseasoned.fish[0].served },
+    'A steamed fish opens the door and undo closes it': { pass: blockedSteam.event === 'gate-locked' && steamGateOpen(openSteam) && !steamGateOpen(undoneSteam) && !steamGateOpen(applyAction(openSteam, id, { type: 'reset' })) },
+    'Only an unserved fish in a permanent corner is flagged': { pass: stuck.stuckId === 0 && bump.stuckId === null && served.stuckId === null },
+    'Fewer pushes and fewer steps have different routes': { pass: short.phase === 'served' && light.phase === 'served' && short.moves < light.moves && short.pushes > light.pushes },
     'Reference actions complete all 12 levels': { pass: completed.phase === 'win' && completed.level === 11 && completed.fish.length === 3 && completed.fish.every(fish => fish.served) },
   };
 }

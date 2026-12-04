@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f7e4f4">
   <title>轻喵推鱼记</title>
   <link rel="stylesheet" href="./style.css?v=3">
-  <link rel="stylesheet" href="./town.css?v=2">
+  <link rel="stylesheet" href="./town.css?v=3">
   <script async src="https://cloud.umami.is/script.js"
           data-website-id="b5223497-75fb-4d23-8676-46fc0e929302"
           data-domains="1022wenxiao.github.io" data-do-not-track="true"
@@ -15,22 +15,22 @@
 <body>
   <main id="game">
     <section id="town-game" class="town-game" aria-label="轻喵小镇">
-      <section id="town-home" class="town-screen" aria-labelledby="town-title">
-        <header class="town-hero">
-          <h1 id="town-title"><span class="visually-hidden">轻喵推鱼记</span></h1>
-          <div class="town-hero-caption"><span>奶糖小镇</span><strong class="town-points" data-points>装修积分 1</strong></div>
-        </header>
-        <div class="town-map" aria-label="小镇地图">
-          <button type="button" class="map-door map-kitchen" data-scene="workshop"><strong>轻喵厨房</strong><span id="map-workshop">待装修</span></button>
-          <button type="button" class="map-door map-shop" data-scene="shop"><strong>蒸鱼铺</strong><span id="map-shop">筹备中</span></button>
-        </div>
-        <section class="town-card town-goal">
+      <section id="town-home" class="town-screen home-screen" aria-labelledby="town-title">
+        <div class="town-landscape">
+          <header class="town-hero">
+            <h1 id="town-title"><span class="visually-hidden">轻喵推鱼记</span></h1>
+            <div class="town-home-points"><span aria-hidden="true">★</span><strong data-points="short">积分 1</strong></div>
+            <button type="button" class="town-settings-button" id="town-settings-open" aria-label="设置" aria-haspopup="dialog"><span aria-hidden="true">⚙︎</span></button>
+          </header>
+          <div class="town-map" aria-label="小镇地图">
+            <button type="button" class="map-door map-kitchen" data-scene="workshop"><strong>轻喵厨房</strong><span id="map-workshop" class="visually-hidden">待装修</span></button>
+            <button type="button" class="map-door map-shop" data-scene="shop"><strong>蒸鱼铺</strong><span id="map-shop">筹备中</span></button>
+          </div>
           <div class="town-guide art art-player" aria-hidden="true"></div>
-          <div><h2 id="town-goal-title"></h2><p id="town-goal-copy"></p></div>
-        </section>
-        <div class="town-buttons town-home-actions">
-          <button class="town-primary" type="button" data-puzzle="levels" id="town-levels">推鱼闯关</button>
-          <button class="town-secondary" type="button" id="town-recipes">食谱册</button>
+        </div>
+        <div class="town-home-actions">
+          <button class="town-start-button" type="button" data-puzzle="levels" id="town-levels">开始推鱼</button>
+          <button class="town-recipe-button" type="button" id="town-recipes"><span class="art art-recipe" aria-hidden="true"></span>菜谱</button>
         </div>
       </section>
       <section id="town-workshop" class="town-screen" aria-labelledby="workshop-title" hidden>
@@ -132,8 +132,8 @@
             <summary>设置</summary>
             <div class="options-panel">
               <div class="audio-settings" aria-label="声音设置">
-                <button type="button" class="audio-button" id="music-toggle" aria-pressed="true">♫ 音乐</button>
-                <button type="button" class="audio-button" id="sfx-toggle" aria-pressed="true">音效</button>
+                <button type="button" class="audio-button" data-audio-setting="music" aria-pressed="true">♫ 音乐</button>
+                <button type="button" class="audio-button" data-audio-setting="sfx" aria-pressed="true">音效</button>
                 <button type="button" class="audio-button" id="open-recipes">食谱册</button>
                 <div class="step-count">步数 <strong id="moves">0</strong></div>
               </div>
@@ -158,6 +158,16 @@
       <p id="recipe-status"></p>
       <ul id="recipe-list"></ul>
     </dialog>
+    <dialog id="town-settings" class="recipe-book" aria-labelledby="town-settings-title">
+      <div class="book-head">
+        <h2 id="town-settings-title">设置</h2>
+        <form method="dialog"><button type="submit" class="recipe-close" aria-label="关闭设置">×</button></form>
+      </div>
+      <div class="town-audio-controls">
+        <button type="button" class="audio-button" data-audio-setting="music" aria-pressed="true">背景音乐</button>
+        <button type="button" class="audio-button" data-audio-setting="sfx" aria-pressed="true">游戏音效</button>
+      </div>
+    </dialog>
     <dialog id="guest-book" class="recipe-book" aria-labelledby="guests-title">
       <div class="book-head">
         <div class="art art-steamed" aria-hidden="true"></div>
@@ -167,6 +177,6 @@
       <div id="guests-list"></div>
     </dialog>
   </main>
-  <script type="module" src="./client.js?v=4"></script>
+  <script type="module" src="./client.js?v=5"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import { levels, makeRound, applyAction, referenceRoute, steamGateOpen, viewFor, boardFor } from './logic.js?v=4';
-import { readTown, mergeTown, updateTown, mountTown } from './town.js?v=1';
+import { readTown, mergeTown, updateTown, mountTown } from './town.js?v=2';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -12,6 +12,8 @@ const tip = byId('tip');
 const undo = byId('undo');
 const next = byId('next');
 const recipeBook = byId('recipe-book');
+const townSettings = byId('town-settings');
+const audioToggles = document.querySelectorAll('[data-audio-setting]');
 const tabs = levels.map((_, index) => {
   const tab = document.createElement('button');
   tab.type = 'button';
@@ -99,8 +101,9 @@ function savePreferences() {
 }
 
 function syncSound() {
-  byId('music-toggle').setAttribute('aria-pressed', String(preferences.music));
-  byId('sfx-toggle').setAttribute('aria-pressed', String(preferences.sfx));
+  for (const toggle of audioToggles) {
+    toggle.setAttribute('aria-pressed', String(preferences[toggle.dataset.audioSetting]));
+  }
   if (audioReady && preferences.music && !document.hidden) {
     if (song.paused) song.play().catch(() => {});
   } else {
@@ -458,11 +461,12 @@ const town = mountTown({
   playSound: sound,
 });
 
-byId('town-game').addEventListener('click', () => {
-  if (audioReady) return;
+byId('town-game').addEventListener('click', event => {
+  if (audioReady || event.target.closest('#town-settings-open')) return;
   audioReady = true;
   syncSound();
 }, { capture: true });
+byId('town-settings-open').addEventListener('click', () => townSettings.showModal());
 byId('puzzle-back').addEventListener('click', () => town.navigate(returnScene));
 byId('result-town').addEventListener('click', () => town.navigate(returnScene));
 window.addEventListener('storage', event => {
@@ -493,17 +497,16 @@ for (const [index, tab] of tabs.entries()) {
 for (const button of document.querySelectorAll('[data-direction]')) {
   button.addEventListener('click', () => dispatch({ type: 'move', direction: button.dataset.direction }));
 }
-byId('music-toggle').addEventListener('click', () => {
-  preferences.music = !preferences.music;
-  savePreferences();
-  syncSound();
-});
-byId('sfx-toggle').addEventListener('click', () => {
-  preferences.sfx = !preferences.sfx;
-  savePreferences();
-  syncSound();
-  if (preferences.sfx && started) sound('push');
-});
+for (const toggle of audioToggles) {
+  toggle.addEventListener('click', () => {
+    const setting = toggle.dataset.audioSetting;
+    preferences[setting] = !preferences[setting];
+    if (setting === 'music' && preferences.music) audioReady = true;
+    savePreferences();
+    syncSound();
+    if (setting === 'sfx' && preferences.sfx) sound('push');
+  });
+}
 document.addEventListener('visibilitychange', syncSound);
 
 // Mobile browsers may suppress the synthetic click immediately after a board swipe.

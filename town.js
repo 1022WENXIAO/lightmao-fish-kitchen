@@ -199,19 +199,22 @@ export function mountTown({ getProgress, onAction, onPuzzle, onNavigate, onRecip
 
   function refresh() {
     const { town, cleared, level, total } = getProgress();
-    for (const badge of root.querySelectorAll('[data-points]')) badge.textContent = '装修积分 ' + townPoints(town, cleared);
+    const points = townPoints(town, cleared);
+    for (const badge of root.querySelectorAll('[data-points]')) {
+      badge.textContent = (badge.dataset.points === 'short' ? '积分 ' : '装修积分 ') + points;
+    }
     const built = kitchen.filter(item => installed(town, item.id)).length;
     const open = reached(town, 'open');
     byId('map-workshop').textContent = built === kitchen.length ? '可以做菜' : '装修 ' + built + '/' + kitchen.length;
     byId('map-shop').textContent = open ? '营业中' : '筹备中';
+    byId('map-shop').toggleAttribute('data-open', open);
     byId('workshop-progress').textContent = built === kitchen.length ? '厨房完工' : '装修进度 ' + built + ' / ' + kitchen.length;
     byId('shop-progress').textContent = open ? '已开张 · ' + (installed(town, 'table') ? '堂食开放' : '柜台接单') : '准备开张';
     byId('shop-sign').textContent = open ? '营业中' : '筹备中';
     byId('shop-sign').classList.toggle('open', open);
-    const goal = town.step === 'prep' ? kitchenTask(town) : shopTask(town);
-    byId('town-goal-title').textContent = built === 0 ? '从一间毛坯厨房开始' : goal.title;
-    byId('town-goal-copy').textContent = built === 0 ? '推鱼闯关赚装修积分，点房子就能进去。' : goal.copy;
-    byId('town-levels').textContent = cleared === total ? '重玩推鱼关卡' : cleared ? '继续推鱼 · 第 ' + (level + 1) + ' 关' : '推鱼闯关';
+    const start = byId('town-levels');
+    start.textContent = cleared === total ? '重玩推鱼' : cleared ? '继续推鱼' : '开始推鱼';
+    start.setAttribute('aria-label', cleared > 0 && cleared < total ? '继续推鱼 · 第 ' + (level + 1) + ' 关' : start.textContent);
     drawRoom('workshop', [...kitchen, ...(reached(town, 'lemonAsked') ? [seasoning] : [])], town, cleared, selected);
     drawRoom('shop', shop, town, cleared, selected);
     const dish = byId('shop-dish');

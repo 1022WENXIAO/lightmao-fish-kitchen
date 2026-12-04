@@ -33,7 +33,7 @@ body {
   padding: 11px 0 8px;
   position: relative;
   border-radius: 28px;
-  background: #efcee9 url("./assets/kitchen.png") center / cover no-repeat;
+  background: #efcee9 url("./assets/kitchen.webp") center / cover no-repeat;
   box-shadow: 0 14px 34px #9b618224;
 }
 .hero { width: 93%; margin: 0 auto 3px; }
@@ -42,7 +42,7 @@ body {
   padding-bottom: 33.2%;
   margin: 0;
   position: relative;
-  background: url("./assets/title-sticker.png") center / 100% auto no-repeat;
+  background: url("./assets/title-sticker.webp") center / 100% auto no-repeat;
 }
 .stage-head {
   position: relative;
@@ -237,7 +237,7 @@ button:disabled { cursor: default; }
 .token[data-player] .art { width: 145%; translate: 0 -3%; }
 .token[data-player][data-face="left"] .art { transform: scaleX(-1); }
 .art {
-  background-image: url("./assets/sprites.png");
+  background-image: url("./assets/sprites.webp");
   background-repeat: no-repeat;
   background-size: 300% 200%;
 }
@@ -509,7 +509,7 @@ button:disabled { cursor: default; }
 .target.honey .art { filter: hue-rotate(108deg) saturate(.75); }
 .order-chip.honey { background: #e7f5d8; color: #376346; }
 .art-lemon, .art-honey, .art-buttered, .art-recipe {
-  background-image: url("./assets/kitchen-extras.png");
+  background-image: url("./assets/kitchen-extras.webp");
   background-size: 200% 200%;
 }
 .art-lemon { background-position: 0 0; }
@@ -619,7 +619,7 @@ button:disabled { cursor: default; }
     z-index: -1;
     inset-inline: 0;
     pointer-events: none;
-    background: url("./assets/kitchen.png") center / 100% auto no-repeat;
+    background: url("./assets/kitchen.webp") center / 100% auto no-repeat;
   }
   .kitchen::before {
     top: 0;

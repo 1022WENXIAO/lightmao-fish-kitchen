@@ -44,7 +44,7 @@
   width: 79%;
   aspect-ratio: 3.30;
   margin: 0;
-  background: url('./assets/title-sticker.png') center / contain no-repeat;
+  background: url('./assets/title-sticker.webp') center / contain no-repeat;
 }
 .town-home-points {
   display: flex;
@@ -242,6 +242,7 @@
   bottom: 6.5%;
   left: 23%;
   width: 28%;
+  height: auto;
   aspect-ratio: 1;
   filter: drop-shadow(0 7px 3px #98566b57);
   pointer-events: none;
@@ -313,7 +314,7 @@
   font-weight: 900;
   cursor: pointer;
 }
-.town-recipe-button .art { display: block; width: 8cqw; aspect-ratio: 1; }
+.town-recipe-icon { display: block; width: 8cqw; height: auto; }
 .town-start-button:active, .town-recipe-button:active, .town-settings-button:active { transform: translateY(2px); }
 #town-settings .book-head { grid-template-columns: 1fr auto; }
 .town-audio-controls { display: grid; gap: 8px; padding: 10px 0 2px; }

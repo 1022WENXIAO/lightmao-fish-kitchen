@@ -215,15 +215,18 @@ export function mountTown({ getProgress, onAction, onPuzzle, onNavigate, onRecip
     const start = byId('town-levels');
     start.textContent = cleared === total ? '重玩推鱼' : cleared ? '继续推鱼' : '开始推鱼';
     start.setAttribute('aria-label', cleared > 0 && cleared < total ? '继续推鱼 · 第 ' + (level + 1) + ' 关' : start.textContent);
-    drawRoom('workshop', [...kitchen, ...(reached(town, 'lemonAsked') ? [seasoning] : [])], town, cleared, selected);
-    drawRoom('shop', shop, town, cleared, selected);
-    const dish = byId('shop-dish');
-    dish.hidden = !['plated', 'open', 'lemonSent', 'secondSent'].includes(town.step);
-    dish.className = 'shop-dish art art-' + (town.step === 'lemonSent' ? 'grilled' : 'steamed');
-    const guest = byId('shop-guest');
-    guest.hidden = !open;
-    guest.classList.toggle('guest-blue', installed(town, 'table') && reached(town, 'lemonServed'));
-    renderGuests(town);
+    if (current === 'workshop') {
+      drawRoom('workshop', [...kitchen, ...(reached(town, 'lemonAsked') ? [seasoning] : [])], town, cleared, selected);
+    } else if (current === 'shop') {
+      drawRoom('shop', shop, town, cleared, selected);
+      const dish = byId('shop-dish');
+      dish.hidden = !['plated', 'open', 'lemonSent', 'secondSent'].includes(town.step);
+      dish.className = 'shop-dish art art-' + (town.step === 'lemonSent' ? 'grilled' : 'steamed');
+      const guest = byId('shop-guest');
+      guest.hidden = !open;
+      guest.classList.toggle('guest-blue', installed(town, 'table') && reached(town, 'lemonServed'));
+      renderGuests(town);
+    }
   }
 
   function navigate(scene) {

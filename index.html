@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f7e4f4">
   <title>轻喵推鱼记</title>
-  <link rel="stylesheet" href="./style.css?v=3">
-  <link rel="stylesheet" href="./town.css?v=4">
+  <link rel="preload" as="image" href="./assets/town-coastal-courtyard.webp" fetchpriority="high">
+  <link rel="stylesheet" href="./style.css?v=4">
+  <link rel="stylesheet" href="./town.css?v=5">
+  <link rel="modulepreload" href="./logic.js?v=4">
+  <link rel="modulepreload" href="./town.js?v=3">
   <script async src="https://cloud.umami.is/script.js"
           data-website-id="b5223497-75fb-4d23-8676-46fc0e929302"
           data-domains="1022wenxiao.github.io" data-do-not-track="true"
@@ -26,11 +29,11 @@
             <button type="button" class="map-door map-kitchen" data-scene="workshop"><span class="building-art" aria-hidden="true"></span><strong>轻喵厨房</strong><span id="map-workshop" class="visually-hidden">待装修</span></button>
             <button type="button" class="map-door map-shop" data-scene="shop"><span class="building-art" aria-hidden="true"></span><strong>蒸鱼铺</strong><span id="map-shop">筹备中</span></button>
           </div>
-          <div class="town-guide art art-player" aria-hidden="true"></div>
+          <img class="town-guide" src="./assets/player-home.webp" width="320" height="320" alt="" decoding="async">
         </div>
         <div class="town-home-actions">
           <button class="town-start-button" type="button" data-puzzle="levels" id="town-levels">开始推鱼</button>
-          <button class="town-recipe-button" type="button" id="town-recipes"><span class="art art-recipe" aria-hidden="true"></span>菜谱</button>
+          <button class="town-recipe-button" type="button" id="town-recipes"><img class="town-recipe-icon" src="./assets/recipe-icon.webp" width="112" height="112" alt="" decoding="async">菜谱</button>
         </div>
       </section>
       <section id="town-workshop" class="town-screen" aria-labelledby="workshop-title" hidden>
@@ -177,6 +180,6 @@
       <div id="guests-list"></div>
     </dialog>
   </main>
-  <script type="module" src="./client.js?v=5"></script>
+  <script type="module" src="./client.js?v=6"></script>
 </body>
 </html>

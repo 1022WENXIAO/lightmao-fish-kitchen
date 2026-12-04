@@ -1,5 +1,5 @@
 import { levels, makeRound, applyAction, referenceRoute, steamGateOpen, viewFor, boardFor } from './logic.js?v=4';
-import { readTown, mergeTown, updateTown, mountTown } from './town.js?v=2';
+import { readTown, mergeTown, updateTown, mountTown } from './town.js?v=3';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -54,18 +54,12 @@ function readPreferences() {
 }
 
 const preferences = readPreferences();
-const song = new Audio('./assets/kitchen-theme.mp3');
-song.preload = 'metadata';
-song.loop = true;
-song.volume = .48;
-const sounds = Object.fromEntries(Object.entries({
+let song;
+const soundFiles = {
   step: 'step', push: 'push', bump: 'bump', 'wrong-plate': 'push',
   grilled: 'grilled', steamed: 'steamed', victory: 'victory', 'steam-door': 'steam-door',
-}).map(([name, filename]) => {
-  const audio = new Audio('./assets/sfx/' + filename + '.wav');
-  audio.preload = 'auto';
-  return [name, audio];
-}));
+};
+const soundPlayers = new Map();
 
 let state = makeRound(preferences.unlocked, 'lightmao');
 let started = false;
@@ -105,15 +99,33 @@ function syncSound() {
     toggle.setAttribute('aria-pressed', String(preferences[toggle.dataset.audioSetting]));
   }
   if (audioReady && preferences.music && !document.hidden) {
+    if (!song) {
+      song = new Audio();
+      song.preload = 'none';
+      song.loop = true;
+      song.volume = .48;
+      song.src = './assets/kitchen-theme.mp3';
+    }
     if (song.paused) song.play().catch(() => {});
   } else {
-    song.pause();
+    song?.pause();
   }
 }
 
+function getSound(filename) {
+  if (!soundPlayers.has(filename)) {
+    const player = new Audio();
+    player.preload = 'auto';
+    player.src = './assets/sfx/' + filename + '.mp3';
+    soundPlayers.set(filename, player);
+  }
+  return soundPlayers.get(filename);
+}
+
 function sound(name, volume = name === 'step' ? .48 : .70) {
-  const source = sounds[name];
-  if (!preferences.sfx || !source || document.hidden) return;
+  const filename = soundFiles[name];
+  if (!preferences.sfx || !filename || document.hidden) return;
+  const source = getSound(filename);
   source.volume = volume;
   source.currentTime = 0;
   source.play().catch(() => {});
@@ -347,6 +359,7 @@ function start() {
     started = true;
     intro.hidden = true;
     byId('start').blur();
+    if (preferences.sfx) ['step', 'push', 'bump'].forEach(getSound);
   }
   syncSound();
 }
@@ -461,11 +474,6 @@ const town = mountTown({
   playSound: sound,
 });
 
-byId('town-game').addEventListener('click', event => {
-  if (audioReady || event.target.closest('#town-settings-open')) return;
-  audioReady = true;
-  syncSound();
-}, { capture: true });
 byId('town-settings-open').addEventListener('click', () => townSettings.showModal());
 byId('puzzle-back').addEventListener('click', () => town.navigate(returnScene));
 byId('result-town').addEventListener('click', () => town.navigate(returnScene));
@@ -593,7 +601,7 @@ function runSelfTests() {
 
 window.__omGame = {
   getState: () => ({ ...viewFor(state), town: preferences.town }),
-  getStats: () => ({ entities: state.fish.length + 1, tick: state.moves, audio: { musicOn: preferences.music, musicPlaying: !song.paused, effectsOn: preferences.sfx } }),
+  getStats: () => ({ entities: state.fish.length + 1, tick: state.moves, audio: { musicOn: preferences.music, musicPlaying: Boolean(song && !song.paused), effectsOn: preferences.sfx } }),
   runSelfTests,
   sendAction(action) {
     if (action.type === 'start' && puzzleScreen.hidden) openPuzzle('levels', 'home');
@@ -607,4 +615,3 @@ if (preferences.unlocked > 0) {
   byId('start').textContent = (preferences.completed ? '重玩第 ' : '继续第 ') + (state.level + 1) + ' 关';
 }
 syncSound();
-render();
